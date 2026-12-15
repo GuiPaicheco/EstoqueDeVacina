@@ -282,8 +282,6 @@
     const cad = folhas.get("Lotes");
     const dp = folhas.get("De-para MV-SIGSS");
     const unidade = texto(f.get("B6"));
-    const simulado = /SIMULACAO/.test(normal(f.get("D6"))) ||
-      [...f].some(([c, v]) => /^H\d+$/.test(c) && normal(v) === "SIMULACAO NAO IMPORTAR");
 
     const linhas = (mapa, coluna) => [...mapa.keys()]
       .map(k => new RegExp("^" + coluna + "(\\d+)$").exec(k))
@@ -368,7 +366,7 @@
       }
     }
 
-    return { simulado, unidade, itens: saida };
+    return { unidade, itens: saida };
   }
 
   async function esperar(fn, mensagem, tempo = 8000) {
@@ -855,7 +853,6 @@
     const inicioLeitura = performance.now();
     arquivo = selecionado.name;
     const novoPlano = preparar(await ler(selecionado));
-    if (novoPlano.simulado) throw Error("Selecione uma planilha de levantamento real. Este arquivo está marcado como teste.");
     verificarHistorico(novoPlano.itens);
     plano = novoPlano;
     tempos["Leitura e validação"] = duracao(inicioLeitura);

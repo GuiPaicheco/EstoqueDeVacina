@@ -561,15 +561,6 @@
     }));
   }
 
-  function download(nome, corpo, tipoArquivo) {
-    const url = URL.createObjectURL(new Blob(["\ufeff", corpo], { type: tipoArquivo }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = nome;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-  }
-
   const colunas = [
     ["Linhas", o => o.linhas.join(", ")], ["UBS", o => o.unidade],
     ["Produto", o => o.produto], ["Imunobiológico", o => o.vacina],
@@ -579,178 +570,332 @@
     ["HTTP", o => o.http], ["Tempo (ms)", o => o.ms], ["Motivo", o => o.motivo]
   ];
 
-  if (el("importador-estoque-sigss")) return;
+  // XLSX com células de texto explícitas e ZIP sem compressão, sem bibliotecas externas.
+  function gerarXlsx(abas) {
+    const namespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const relPacote = "http://schemas.openxmlformats.org/package/2006/relationships";
+    const mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.";
+    const esc = valor => String(valor ?? "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const arquivos = {
+      "[Content_Types].xml": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/xl/workbook.xml" ContentType="' + mime + 'sheet.main+xml"/>' +
+        abas.map((_, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) +
+          '.xml" ContentType="' + mime + 'worksheet+xml"/>').join("") + "</Types>",
+      "_rels/.rels": '<Relationships xmlns="' + relPacote + '"><Relationship Id="rId1" Type="' +
+        rel + '/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+      "xl/workbook.xml": '<workbook xmlns="' + namespace + '" xmlns:r="' + rel + '"><sheets>' +
+        abas.map(([nome], i) => '<sheet name="' + esc(nome) + '" sheetId="' + (i + 1) +
+          '" r:id="rId' + (i + 1) + '"/>').join("") + "</sheets></workbook>",
+      "xl/_rels/workbook.xml.rels": '<Relationships xmlns="' + relPacote + '">' +
+        abas.map((_, i) => '<Relationship Id="rId' + (i + 1) + '" Type="' + rel +
+          '/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join("") + "</Relationships>"
+    };
 
+    abas.forEach(([, linhas], i) => {
+      arquivos["xl/worksheets/sheet" + (i + 1) + ".xml"] = '<worksheet xmlns="' + namespace + '"><sheetData>' +
+        linhas.map(linha => "<row>" + linha.map(v => typeof v === "number" && Number.isFinite(v)
+          ? "<c><v>" + v + "</v></c>"
+          : '<c t="inlineStr"><is><t xml:space="preserve">' + esc(v) + "</t></is></c>"
+        ).join("") + "</row>").join("") + "</sheetData></worksheet>";
+    });
+
+    const codificar = new TextEncoder();
+    const locais = [], diretorio = [];
+    let posicao = 0, tamanhoDiretorio = 0;
+    for (const [nome, conteudo] of Object.entries(arquivos)) {
+      const nomeBytes = codificar.encode(nome);
+      const corpo = codificar.encode(conteudo);
+      let crc = 0xffffffff;
+      for (const byte of corpo) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+      }
+      crc = (crc ^ 0xffffffff) >>> 0;
+
+      const local = new DataView(new ArrayBuffer(30));
+      local.setUint32(0, 0x04034b50, true);
+      local.setUint16(4, 20, true);
+      local.setUint16(12, 33, true);
+      local.setUint32(14, crc, true);
+      local.setUint32(18, corpo.length, true);
+      local.setUint32(22, corpo.length, true);
+      local.setUint16(26, nomeBytes.length, true);
+
+      const entrada = new DataView(new ArrayBuffer(46));
+      entrada.setUint32(0, 0x02014b50, true);
+      entrada.setUint16(4, 20, true);
+      entrada.setUint16(6, 20, true);
+      entrada.setUint16(14, 33, true);
+      entrada.setUint32(16, crc, true);
+      entrada.setUint32(20, corpo.length, true);
+      entrada.setUint32(24, corpo.length, true);
+      entrada.setUint16(28, nomeBytes.length, true);
+      entrada.setUint32(42, posicao, true);
+
+      locais.push(local.buffer, nomeBytes, corpo);
+      diretorio.push(entrada.buffer, nomeBytes);
+      posicao += 30 + nomeBytes.length + corpo.length;
+      tamanhoDiretorio += 46 + nomeBytes.length;
+    }
+
+    const fim = new DataView(new ArrayBuffer(22));
+    const total = Object.keys(arquivos).length;
+    fim.setUint32(0, 0x06054b50, true);
+    fim.setUint16(8, total, true);
+    fim.setUint16(10, total, true);
+    fim.setUint32(12, tamanhoDiretorio, true);
+    fim.setUint32(16, posicao, true);
+    return new Blob([...locais, ...diretorio, fim.buffer], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    });
+  }
+
+  function baixarArquivo(nome, blob) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = nome;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  if (el("importador-estoque-sigss")) return;
   const raiz = document.createElement("section");
   raiz.id = "importador-estoque-sigss";
-  raiz.setAttribute("aria-label", "Importador de estoque SIGSS");
-  raiz.style.cssText = "position:fixed;inset:5vh 4vw auto;max-height:90vh;overflow:auto;z-index:2147483600;background:white;color:#132843;border:1px solid #aec1d7;border-radius:12px;padding:20px;box-shadow:0 12px 40px #0005;font:14px system-ui";
-  raiz.innerHTML = '<h2>Importar estoque inicial</h2><input type="file" accept=".xlsx"><p role="status"></p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div><div style="overflow:auto"></div>';
-  document.body.append(raiz);
+  raiz.setAttribute("role", "dialog");
+  raiz.setAttribute("aria-labelledby", "sigss-titulo");
+  const ui = raiz.attachShadow({ mode: "open" });
+  ui.innerHTML = `
+    <style>
+      :host { all: initial; position: fixed; top: 5vh; left: 50%; transform: translateX(-50%);
+        width: min(1120px, calc(100vw - 28px)); z-index: 2147483600; }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      .painel { max-height: 90vh; overflow: auto; background: #fff; color: #172844;
+        border: 1px solid #c7d4e4; border-radius: 16px; box-shadow: 0 18px 70px #11244755;
+        font: 14px/1.5 system-ui, sans-serif; }
+      header, .conteudo { padding: 20px 24px; }
+      header { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+        border-bottom: 1px solid #e1e8f1; }
+      h2, h3, p { margin: 0; }
+      h2 { color: #072a7e; font-size: 23px; }
+      h3 { font-size: 17px; }
+      .arquivo, .acoes { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+      label { display: grid; gap: 5px; font-weight: 650; min-width: 0; flex: 1 1 260px; }
+      input { width: 100%; border: 1px solid #bfccdd; border-radius: 8px; padding: 7px; font: inherit; }
+      input::file-selector-button { border: 0; border-radius: 5px; padding: 5px 8px;
+        margin-right: 8px; background: #e8eef8; color: #072a7e; font: inherit; cursor: pointer; }
+      button { border: 1px solid #c0cee2; border-radius: 8px; padding: 8px 13px;
+        background: #fff; color: #072a7e; font: inherit; font-weight: 650; cursor: pointer; }
+      button:hover:not(:disabled) { background: #edf2fb; }
+      button:focus-visible, input:focus-visible { outline: 2px solid #1856ab; outline-offset: 2px; }
+      button:disabled { opacity: .48; cursor: default; }
+      .principal, .principal:hover:not(:disabled) { color: #fff; background: #072a7e; border-color: #072a7e; }
+      .fechar { padding: 3px 10px; font-size: 19px; }
+      .status { margin-top: 10px; color: #415674; }
+      .status.erro { color: #9a2d25; }
+      .previa { margin-top: 22px; }
+      .subtitulo { color: #415674; overflow-wrap: anywhere; }
+      .indicadores { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+        gap: 8px; margin: 12px 0; }
+      .indicador { padding: 9px 12px; border: 1px solid #e0e8f3; background: #f5f8fd; border-radius: 8px; }
+      .indicador strong { display: block; font-size: 20px; color: #072a7e; }
+      .acoes { margin: 12px 0; }
+      .tabela { overflow: auto; max-height: 45vh; border: 1px solid #e0e8f3; border-radius: 8px; }
+      table { width: 100%; border-collapse: collapse; text-align: left; }
+      th, td { border-bottom: 1px solid #e0e8f3; padding: 8px 10px; vertical-align: top; }
+      th { position: sticky; top: 0; background: #f2f6fc; color: #072a7e; }
+      td[data-tom] { font-weight: 650; }
+      td[data-tom="ok"] { color: #146141; }
+      td[data-tom="aviso"] { color: #8a430d; }
+      @media (max-width: 520px) { header, .conteudo { padding: 14px; } h2 { font-size: 19px; } }
+    </style>
+    <div class="painel">
+      <header><h2 id="sigss-titulo">Importar estoque inicial</h2>
+        <button class="fechar" type="button" aria-label="Fechar importador">×</button></header>
+      <div class="conteudo">
+        <form class="arquivo">
+          <label>Planilha de levantamento <input type="file" accept=".xlsx"></label>
+          <button type="submit" class="principal preencher" disabled>Preencher</button>
+        </form>
+        <p class="status" role="status" hidden></p>
+        <section class="previa" hidden aria-label="Prévia e auditoria">
+          <h3 class="unidade"></h3>
+          <p class="subtitulo"></p>
+          <div class="indicadores"></div>
+          <div class="acoes"></div>
+          <div class="tabela"></div>
+        </section>
+      </div>
+    </div>`;
 
-  const input = raiz.querySelector("input");
-  const status = raiz.querySelector("p");
-  const [acoes, area] = raiz.querySelectorAll("div");
+  document.body.append(raiz);
+  const q = seletor => ui.querySelector(seletor);
+  const input = q("input"), status = q(".status"), fechar = q(".fechar"), preencher = q(".preencher");
+  const previa = q(".previa"), acoes = q(".acoes"), area = q(".tabela"), indicadores = q(".indicadores");
   const tempos = {};
   let plano, arquivo, ocupado = false;
 
-  function botao(rotulo, fn) {
+  function botao(rotulo, fn, principal = false) {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = rotulo;
-    b.style.cssText = "padding:6px 12px;color:#072A7E;border:1px solid #a7b7cb;background:#eff5fc;border-radius:5px";
+    if (principal) b.className = "principal";
     b.onclick = fn;
     acoes.append(b);
     return b;
   }
 
-  const fechar = botao("Fechar", () => raiz.remove());
-
-  const validar = botao("Validar códigos no SIGSS", () => executarUI(async () => {
+  const validar = botao("Validar no SIGSS", () => executarUI("Validando códigos no SIGSS…", async () => {
     const itens = plano.itens.filter(o => o.situacao === "Pronto");
     if (!itens.length) return;
-
     const t = performance.now();
-    await resolver(itens);
-    tempos["Busca no SIGSS"] = duracao(t);
+    try { await resolver(itens); }
+    finally { tempos["Busca no SIGSS"] = duracao(t); }
   }));
 
-  const importar = botao("Importar no SIGSS", () => executarUI(async () => {
+  const importar = botao("Importar no SIGSS", () => executarUI("Importando acertos no SIGSS…", async () => {
     if (plano.simulado || !emSigss) return;
-
     const itens = plano.itens.filter(o => o.situacao === "Resolvido");
     if (!itens.length || !confirm("Gravar " + itens.length + " lotes em " + plano.unidade + " no SIGSS?")) return;
-
     const t = performance.now();
     await fila(itens, enviar);
     tempos["Envio"] = duracao(t);
-  }));
+  }), true);
 
-  const simular = botao("Simular envio", () => executarUI(async () => {
+  const simular = botao("Simular envio", () => executarUI("Simulando envio…", async () => {
     if (!plano.simulado) return;
-
     const t = performance.now();
     await fila(plano.itens.filter(o => o.situacao === "Pronto"), async item => {
       const n = performance.now();
       const [sit, motivo, codigo] = conferir(item, {
-        http: 200,
-        retorno: {
-          esacCod: String(900000 + item.linhas[0]) + "-1",
-          esacQtd: item.doses,
-          loteProduto: { lopdLote: item.lote, lopdDtValidade: item.validade }
-        }
+        http: 200, retorno: { esacCod: String(900000 + item.linhas[0]) + "-1",
+          esacQtd: item.doses, loteProduto: { lopdLote: item.lote, lopdDtValidade: item.validade } }
       });
       marcar(item, sit === "Gravado" ? "Simulado" : sit, motivo);
       item.codigo = codigo ? "SIMULADO-" + codigo : "";
       item.ms = duracao(n);
     });
-
     tempos["Simulação"] = duracao(t);
-  }));
+  }), true);
 
-  function resumo() {
-    const contagem = Object.entries(Object.groupBy(plano.itens, o => o.situacao))
-      .map(([s, linhas]) => s + ": " + linhas.length).join(" | ");
-    const totalLinhas = plano.itens.reduce((n, item) => n + item.linhas.length, 0);
+  function dadosResumo() {
+    const grupos = Object.groupBy(plano.itens, o => o.situacao);
+    const total = plano.itens.reduce((n, item) => n + item.linhas.length, 0);
     const totalMs = Object.values(tempos).reduce((a, b) => a + b, 0);
-
     return [
-      "Auditoria de estoque inicial" + (plano.simulado ? " — SIMULAÇÃO" : ""),
-      arquivo + " | " + plano.unidade,
-      totalLinhas + " linhas de origem | " + plano.itens.length + " resultados após consolidação",
-      contagem,
-      "Tempo ativo total: " + (totalMs / 1000).toFixed(2) + " s",
-      ...Object.entries(tempos).map(([k, ms]) => k + ": " + ms + " ms")
-    ].join("\n");
+      ["Arquivo", arquivo], ["Unidade", plano.unidade], ["Modo", plano.simulado ? "Simulação" : "Importação"],
+      ["Linhas de origem", total], ["Resultados após consolidação", plano.itens.length],
+      ["Tempo ativo total (ms)", totalMs],
+      ...Object.entries(grupos).map(([s, linhas]) => [s, linhas.length]),
+      ...Object.entries(tempos).map(([k, ms]) => [k + " (ms)", ms])
+    ];
   }
 
-  const txt = botao("Baixar TXT", () => download(
-    "auditoria_sigss.txt",
-    resumo() + "\n\n" + plano.itens.map(o =>
-      colunas.map(([nome, fn]) => nome + ": " + (fn(o) ?? "")).join(" | ")
-    ).join("\n"),
-    "text/plain;charset=utf-8"
-  ));
-
-  const csv = botao("Baixar CSV", () => {
-    const escapar = v => {
-      const s = texto(v);
-      return '"' + (/^[=+\-@]/.test(s) ? "'" + s : s).replaceAll('"', '""') + '"';
-    };
+  const xlsx = botao("Exportar XLSX", () => {
     const dados = [colunas.map(([nome]) => nome), ...plano.itens.map(o => colunas.map(([, fn]) => fn(o)))];
-    download("auditoria_sigss.csv", dados.map(r => r.map(escapar).join(";")).join("\r\n"),
-      "text/csv;charset=utf-8");
+    baixarArquivo("auditoria_sigss.xlsx", gerarXlsx([
+      ["Resumo", [["Indicador", "Valor"], ...dadosResumo()]],
+      ["Auditoria", dados]
+    ]));
   });
 
-  function render(erro = "") {
+  const txt = botao("Exportar TXT", () => {
+    const resumo = dadosResumo().map(([k, v]) => k + ": " + v).join("\n");
+    const detalhes = plano.itens.map(o => colunas.map(([nome, fn]) => nome + ": " + (fn(o) ?? "")).join(" | "));
+    baixarArquivo("auditoria_sigss.txt", new Blob(
+      ["\ufeffAuditoria de estoque inicial\n", resumo, "\n\n", detalhes.join("\n")],
+      { type: "text/plain;charset=utf-8" }
+    ));
+  });
+
+  function render(erro = "", andamento = "") {
     input.disabled = fechar.disabled = ocupado;
+    preencher.disabled = ocupado || !input.files.length;
     const tem = Boolean(plano);
-    validar.disabled = ocupado || !tem || plano.simulado || !emSigss ||
-      !plano.itens.some(o => o.situacao === "Pronto");
-    importar.disabled = ocupado || !tem || plano.simulado || !emSigss ||
-      !plano.itens.some(o => o.situacao === "Resolvido");
-    simular.disabled = ocupado || !tem || !plano.simulado || !plano.itens.some(o => o.situacao === "Pronto");
-    txt.disabled = csv.disabled = ocupado || !tem;
-
-    status.textContent = erro || (ocupado ? "Processando. Aguarde." : tem
-      ? resumo().replaceAll("\n", " · ") +
-        (!emSigss && !plano.simulado ? " · Abra Acerto de Estoque para validar e importar." : "")
-      : "Selecione a planilha de levantamento (.xlsx).");
-
-    if (ocupado) return;
-    area.replaceChildren();
+    previa.hidden = !tem;
+    status.hidden = !(erro || andamento);
+    status.classList.toggle("erro", Boolean(erro));
+    status.textContent = erro || andamento;
     if (!tem) return;
 
-    const tabela = document.createElement("table");
-    tabela.style.cssText = "border-collapse:collapse;width:100%;text-align:left";
+    const existe = s => plano.itens.some(o => o.situacao === s);
+    validar.hidden = plano.simulado || existe("Resolvido");
+    validar.disabled = ocupado || !emSigss || !existe("Pronto");
+    importar.hidden = plano.simulado || !existe("Resolvido");
+    importar.disabled = ocupado || !emSigss;
+    simular.hidden = !plano.simulado || !existe("Pronto");
+    simular.disabled = ocupado;
+    xlsx.disabled = txt.disabled = ocupado;
 
+    q(".unidade").textContent = plano.unidade;
+    q(".subtitulo").textContent = arquivo + (plano.simulado ? " · Simulação" : "") +
+      (!emSigss && !plano.simulado ? " · Abra Acerto de Estoque para validar e importar." : "");
+    indicadores.replaceChildren();
+
+    for (const [nome, valor] of dadosResumo().slice(3)) {
+      const card = document.createElement("div");
+      card.className = "indicador";
+      const numero = document.createElement("strong");
+      numero.textContent = valor;
+      card.append(numero, nome);
+      indicadores.append(card);
+    }
+
+    area.replaceChildren();
+    const tabela = document.createElement("table");
+    const visiveis = [0, 3, 4, 5, 6, 7, 8, 9, 12].map(i => colunas[i]);
     const linha = (destino, valores, tag) => {
       const tr = destino.insertRow();
-      for (const v of valores) {
+      for (const [i, v] of valores.entries()) {
         const c = document.createElement(tag);
         c.textContent = v ?? "";
-        c.style.cssText = "border-bottom:1px solid #d7dfe8;padding:5px;vertical-align:top";
+        if (tag === "td" && i === 6) {
+          c.dataset.tom = ["Pronto", "Resolvido", "Gravado", "Simulado"].includes(v) ? "ok" : "aviso";
+        }
+        if (tag === "th") c.scope = "col";
         tr.append(c);
       }
     };
-
-    linha(tabela.createTHead(), colunas.map(([nome]) => nome), "th");
+    linha(tabela.createTHead(), visiveis.map(([nome]) => nome), "th");
     const corpo = tabela.createTBody();
-    for (const item of plano.itens) linha(corpo, colunas.map(([, fn]) => fn(item)), "td");
+    for (const item of plano.itens) linha(corpo, visiveis.map(([, fn]) => fn(item)), "td");
     area.append(tabela);
   }
 
-  async function executarUI(fn) {
+  async function executarUI(andamento, fn) {
     if (ocupado) return;
     ocupado = true;
-    render();
-
+    render("", andamento);
     let erro;
-    try {
-      await fn();
-    } catch (e) {
-      erro = e.message;
-    } finally {
-      ocupado = false;
-      render(erro);
-    }
+    try { await fn(); }
+    catch (e) { erro = e.message; }
+    finally { ocupado = false; render(erro); }
   }
 
-  input.onchange = () => executarUI(async () => {
+  fechar.onclick = () => raiz.remove();
+  input.onchange = () => {
+    plano = null;
+    render();
+  };
+  q("form").onsubmit = evento => {
+    evento.preventDefault();
     const selecionado = input.files[0];
     if (!selecionado) return;
-
-    const ini = performance.now();
-    plano = null;
-    for (const k of Object.keys(tempos)) delete tempos[k];
-
-    arquivo = selecionado.name;
-    plano = preparar(await ler(selecionado));
-    if (emSigss && !plano.simulado) verificarHistorico(plano.itens);
-
-    tempos["Leitura e validação"] = duracao(ini);
-    input.value = "";
-  });
-
+    return executarUI("Lendo a planilha…", async () => {
+      const ini = performance.now();
+      plano = null;
+      for (const k of Object.keys(tempos)) delete tempos[k];
+      arquivo = selecionado.name;
+      const novoPlano = preparar(await ler(selecionado));
+      if (emSigss && !novoPlano.simulado) verificarHistorico(novoPlano.itens);
+      plano = novoPlano;
+      tempos["Leitura e validação"] = duracao(ini);
+    });
+  };
   render();
 })().catch(erro => console.error("Importador SIGSS:", erro.message));

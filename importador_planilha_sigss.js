@@ -532,8 +532,13 @@
 
       const anterior = JSON.parse(registro);
       item.codigo = anterior.codigo || "";
-      marcar(item, anterior.situacao === "Gravado" ? "Já gravado neste navegador" : pendente,
-        "Registro de uma tentativa anterior. Confira o acerto no SIGSS.");
+      if (anterior.situacao === "Duplicado no SIGSS") {
+        marcar(item, "Duplicado no SIGSS", anterior.motivo ||
+          "O SIGSS recusou este lote em uma tentativa anterior porque ele já existe para o produto e a unidade.");
+      } else {
+        marcar(item, anterior.situacao === "Gravado" ? "Já gravado neste navegador" : pendente,
+          "Registro de uma tentativa anterior. Confira o acerto no SIGSS.");
+      }
     }
   }
 
@@ -564,7 +569,7 @@
       marcar(item, situacao, motivo);
 
       if (situacao === "Recusado pelo SIGSS") localStorage.removeItem(k);
-      else localStorage.setItem(k, JSON.stringify({ situacao, codigo }));
+      else localStorage.setItem(k, JSON.stringify({ situacao, codigo, motivo }));
     } catch (e) {
       marcar(item, pendente, e.message);
     } finally {
@@ -872,7 +877,13 @@
     tempos["Leitura e validação"] = duracao(inicioLeitura);
 
     const candidatos = plano.itens.filter(item => item.situacao === "Pronto");
-    if (!candidatos.length) return "Nenhum lote elegível para importação.";
+    if (!candidatos.length) {
+      const motivos = Object.entries(Object.groupBy(plano.itens, item => item.situacao))
+        .map(([situacao, itens]) => itens.length + " " + situacao.toLowerCase());
+      return motivos.length
+        ? "Nenhum lote enviado. " + motivos.join(" · ") + "."
+        : "A planilha não contém linhas preenchidas para importar.";
+    }
 
     render("", "Conferindo unidade, produtos e fabricantes no SIGSS…");
     const inicioBusca = performance.now();

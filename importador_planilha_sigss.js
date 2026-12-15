@@ -701,7 +701,7 @@
       [hidden] { display: none !important; }
       .painel { max-height: min(78vh, 680px); overflow: auto; background: #fff; color: #243044;
         border: 1px solid #d8e0ea; border-radius: 8px; box-shadow: 0 8px 26px #192a441f;
-        font: 12px/1.4 system-ui, sans-serif; }
+        font: 12px/1.4 system-ui, sans-serif; animation: sigss-entrada 160ms ease-out both; }
       header, .conteudo { padding: 10px 14px; }
       header { display: flex; align-items: center; justify-content: space-between; gap: 8px;
         border-bottom: 1px solid #e6ebf1; }
@@ -711,14 +711,16 @@
       .arquivo { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
       label { display: grid; gap: 3px; min-width: 0; color: #455469; font-weight: 600; }
       input { display: block; min-width: 0; width: 100%; height: 32px; padding: 3px;
-        border: 1px solid #cbd5e1; border-radius: 5px; color: #243044; font: inherit; }
+        border: 1px solid #cbd5e1; border-radius: 5px; color: #243044; font: inherit; transition: background-color 140ms, border-color 140ms; }
       .campo-planilha.arrastando input { border-color: #1856ab; background: #eef5ff; }
       input::file-selector-button { margin-right: 6px; padding: 3px 6px; border: 0;
         border-radius: 3px; background: #edf2f7; color: #283d5c; font: inherit; cursor: pointer; }
       button { min-height: 30px; padding: 5px 9px; border: 1px solid #cbd5e1; border-radius: 5px;
-        background: #fff; color: #18375e; font: inherit; font-weight: 600; cursor: pointer; }
+        background: #fff; color: #18375e; font: inherit; font-weight: 600; cursor: pointer;
+        transition: background-color 140ms, border-color 140ms, box-shadow 140ms; }
       button:hover:not(:disabled) { background: #f1f5f9; }
       button:focus-visible, input:focus-visible, .tabela:focus-visible { outline: 2px solid #1856ab; outline-offset: 2px; }
+      button:active:not(:disabled) { box-shadow: inset 0 1px 3px #091f4430; }
       button:disabled { opacity: .52; cursor: default; }
       .principal { min-height: 32px; background: #072a7e; border-color: #072a7e; color: #fff; }
       .principal:hover:not(:disabled) { background: #113b95; }
@@ -726,7 +728,23 @@
         background: transparent; color: #455469; font-size: 17px; line-height: 1; }
       .status { margin-top: 8px; color: #455469; }
       .status.erro { color: #8f2722; }
-      .previa { margin-top: 10px; padding-top: 9px; border-top: 1px solid #e6ebf1; }
+      :host([data-processando]) .status::before {
+        display: inline-block; width: 6px; height: 6px; margin: 0 6px 2px 0;
+        border-radius: 50%; background: #17529c; content: "";
+        animation: sigss-pulso 800ms ease-in-out infinite alternate;
+      }
+      .carregamento { margin-top: 9px; padding: 7px 8px; border: 1px solid #e6ebf1;
+        border-radius: 5px; animation: sigss-entrada 140ms ease-out 160ms both; }
+      .esqueleto { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, .65fr);
+        gap: 9px; padding: 7px 2px; }
+      .esqueleto + .esqueleto { border-top: 1px solid #eef2f6; }
+      .esqueleto span { height: 8px; border-radius: 4px;
+        background: linear-gradient(100deg, #e9eff6 30%, #f5f8fc 48%, #e9eff6 66%);
+        background-size: 220% 100%; animation: sigss-skeleton 1.35s ease-in-out infinite; }
+      .esqueleto:nth-child(2) span:first-child { width: 75%; }
+      .esqueleto:nth-child(3) span:nth-child(2) { width: 63%; }
+      .previa { margin-top: 10px; padding-top: 9px; border-top: 1px solid #e6ebf1;
+        animation: sigss-entrada 160ms ease-out both; }
       .cabecalho-resultado { display: flex; justify-content: space-between; align-items: center;
         flex-wrap: wrap; row-gap: 6px; column-gap: 12px; }
       .subtitulo { color: #515e70; overflow-wrap: anywhere; }
@@ -750,6 +768,10 @@
       td[data-tom] { font-weight: 650; }
       td[data-tom="ok"] { color: #146141; }
       td[data-tom="aviso"] { color: #854208; }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { animation: none !important; transition: none !important; }
+        .esqueleto span { background: #e9eff6; }
+      }
       @media (max-width: 520px) {
         :host { top: 8px; }
         header, .conteudo { padding: 8px 9px; }
@@ -765,6 +787,11 @@
           <button type="submit" class="principal preencher" disabled>Preencher</button>
         </form>
         <p class="status" role="status" hidden></p>
+        <div class="carregamento" aria-hidden="true" hidden>
+          <div class="esqueleto"><span></span><span></span><span></span></div>
+          <div class="esqueleto"><span></span><span></span><span></span></div>
+          <div class="esqueleto"><span></span><span></span><span></span></div>
+        </div>
         <section class="previa" hidden aria-label="Resultado e auditoria da importação">
           <div class="cabecalho-resultado">
             <div><h3 class="unidade"></h3><p class="subtitulo"></p></div>
@@ -828,6 +855,9 @@
     preencher.disabled = ocupado || !input.files.length;
     const tem = Boolean(plano);
     previa.hidden = !tem || ocupado;
+    previa.setAttribute("aria-busy", String(ocupado));
+    q(".carregamento").hidden = !ocupado;
+    raiz.toggleAttribute("data-processando", ocupado);
     raiz.toggleAttribute("data-auditoria", tem && !ocupado);
     status.hidden = !(erro || andamento);
     status.classList.toggle("erro", Boolean(erro));

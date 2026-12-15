@@ -232,27 +232,27 @@
     const parte = await abrirZip(arquivo);
     const book = xml(await parte("xl/workbook.xml"));
     const rels = xml(await parte("xl/_rels/workbook.xml.rels"));
-    const caminhos = new Map([...rels.getElementsByTagName("Relationship")].map(r => [
+    const caminhos = new Map([...rels.getElementsByTagNameNS("*", "Relationship")].map(r => [
       r.getAttribute("Id"),
       new URL(r.getAttribute("Target"), "https://local/xl/workbook.xml").pathname.slice(1)
     ]));
 
     const shared = await parte("xl/sharedStrings.xml");
-    const runs = e => [...e.getElementsByTagName("t")].map(t => t.textContent).join("");
-    const strings = shared ? [...xml(shared).getElementsByTagName("si")].map(runs) : [];
+    const runs = e => [...e.getElementsByTagNameNS("*", "t")].map(t => t.textContent).join("");
+    const strings = shared ? [...xml(shared).getElementsByTagNameNS("*", "si")].map(runs) : [];
     const folhas = new Map();
 
     for (const nome of ["Formulário", "Listas", "Lotes", "De-para MV-SIGSS"]) {
-      const tag = [...book.getElementsByTagName("sheet")].find(s => s.getAttribute("name") === nome);
+      const tag = [...book.getElementsByTagNameNS("*", "sheet")].find(s => s.getAttribute("name") === nome);
       if (!tag) throw Error("Aba ausente: " + nome);
 
       const id = [...tag.attributes].find(a => a.localName === "id")?.value;
       const dados = xml(await parte(caminhos.get(id)));
       const celulas = new Map();
 
-      for (const c of dados.getElementsByTagName("c")) {
+      for (const c of dados.getElementsByTagNameNS("*", "c")) {
         const t = c.getAttribute("t");
-        const raw = c.getElementsByTagName("v")[0]?.textContent ?? "";
+        const raw = c.getElementsByTagNameNS("*", "v")[0]?.textContent ?? "";
         celulas.set(c.getAttribute("r"), t === "s" ? strings[Number(raw)] :
           t === "inlineStr" ? runs(c) : t === "e" ? "" : raw);
       }
@@ -260,7 +260,7 @@
       folhas.set(nome, celulas);
     }
 
-    const origem = book.getElementsByTagName("workbookPr")[0]?.getAttribute("date1904");
+    const origem = book.getElementsByTagNameNS("*", "workbookPr")[0]?.getAttribute("date1904");
     const data = v => {
       const s = texto(v);
       if (/^\d+(?:\.\d+)?$/.test(s)) {

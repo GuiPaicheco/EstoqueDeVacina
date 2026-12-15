@@ -323,7 +323,7 @@
       const ref = lotes.get(chave(normal(vacina), lote));
       const [fabricante, validade, aviso] = ref || [];
       const doses = /^\d+(?:[.,]0+)?$/.test(valor) ? Number(valor.replace(",", ".")) : NaN;
-      const iso = validade?.split("/").reverse().join("-");
+      const iso = texto(validade).split("/").reverse().join("-");
       const d = new Date((iso || "") + "T00:00:00Z");
       const valido = /^\d{2}\/\d{2}\/\d{4}$/.test(validade || "") &&
         Number.isFinite(+d) && d.toISOString().slice(0, 10) === iso;
@@ -380,10 +380,15 @@
   }
 
   function escolher(campo, valor) {
-    if (campo.value !== valor) {
-      $(campo).val(valor).trigger("liszt:updated").trigger("chosen:updated").trigger("change");
+    if (![...(campo?.options || [])].some(o => texto(o.value) === valor)) {
+      throw Error("A opção esperada ainda não está disponível.");
     }
+    if (campo.value === valor) return;
+    campo.value = valor;
+    if (campo.value !== valor) throw Error("O SIGSS não aceitou a seleção.");
+    $(campo).trigger("liszt:updated").trigger("chosen:updated").trigger("change");
   }
+  const rotuloOpcao = o => texto(o.text) || texto(o.textContent) || texto(o.label);
 
   async function busca(id, termo, corresponde) {
     const widget = id.replaceAll(".", "_") + "_chzn";
@@ -397,8 +402,7 @@
       () => ativo(el(widget + "_search")) && el(widget + "_search"),
       "Campo de busca indisponível: " + termo
     );
-    const campo = el(id);
-    const procurar = () => [...campo.options].filter(o => o.value && corresponde(o));
+    const procurar = () => [...(el(id)?.options || [])].filter(o => texto(o.value) && corresponde(o));
 
     try {
       $(input).val(termo).trigger("keyup");
@@ -410,10 +414,12 @@
         "Sem correspondência exata no SIGSS: " + termo);
 
       if (opcoes.length !== 1) throw Error("Correspondência ambígua no SIGSS: " + termo);
-      escolher(campo, opcoes[0].value);
-      return opcoes[0].value;
-    } finally {
+      const valor = texto(opcoes[0].value);
       $(document).trigger("mousedown");
+      escolher(el(id), valor);
+      return valor;
+    } catch (erro) {
+      throw Error("Busca por " + termo + ": " + erro.message, { cause: erro });
     }
   }
 
@@ -433,21 +439,29 @@
       rascunhoDoImportador = await esperar(() => ativo(el(obs)) &&
         el("esac.esacCod")?.value === "" && el(obs), "Não abriu um acerto novo.");
     }
-    escolher(el(tipo), "5");
+    try {
+      const campo = await esperar(() => {
+        const e = el(tipo);
+        return [...(e?.options || [])].some(o => texto(o.value) === "5") && e;
+      }, "Tipo Iniciar Estoque indisponível.");
+      escolher(campo, "5");
+    } catch (erro) {
+      throw Error("Tipo de acerto: " + erro.message, { cause: erro });
+    }
 
     const { codUnidade, unidade } = itens[0];
     const termo = unidade.replace(/^VACINAS\s+(?:UBS\s+)?/i, "") || unidade;
-    const u = await busca(ids.unidade, termo, o => o.value.split("-")[0] === codUnidade &&
-      normal(o.text.split(" — ")[0]) === normal(unidade));
+    const u = await busca(ids.unidade, termo, o => texto(o.value).split("-")[0] === codUnidade &&
+      normal(rotuloOpcao(o).split(" — ")[0]) === normal(unidade));
 
     for (const [codigo, grupo] of Map.groupBy(itens, item => item.produto)) {
       try {
-        const p = await busca(ids.produto, codigo, o => texto(o.text).split(/\s+/)[0] === codigo);
+        const p = await busca(ids.produto, codigo, o => rotuloOpcao(o).split(/\s+/)[0] === codigo);
 
         for (const [fab, linhas] of Map.groupBy(grupo, item => item.fabricante)) {
           try {
-            const fabricante = await busca(ids.fabricante, fab.split(/\s+/)[0],
-              o => normal(o.text) === normal(fab));
+            const fabricante = await busca(ids.fabricante, texto(fab).split(/\s+/)[0],
+              o => normal(rotuloOpcao(o)) === normal(fab));
 
             for (const item of linhas) {
               item.ids = { unidade: u, produto: p, fabricante };
@@ -836,7 +850,7 @@
     render("", andamento);
     let erro, mensagem;
     try { mensagem = await fn(); }
-    catch (e) { erro = e.message; }
+    catch (e) { erro = e.message; console.error("Falha ao preencher estoque no SIGSS", e); }
     finally { ocupado = false; render(erro, mensagem); }
   }
 

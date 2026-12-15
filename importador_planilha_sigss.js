@@ -168,7 +168,6 @@
   };
   const encoder = new TextDecoder();
   const duracao = inicio => Math.round(performance.now() - inicio);
-  const historico = "sigss.importacao.v1:";
   const pendente = "Pendente de conferência";
   const vista = e => Boolean(e?.getClientRects().length && getComputedStyle(e).visibility === "visible");
   const ativo = e => vista(e) && !e.disabled && !e.readOnly;
@@ -519,39 +518,10 @@
     return [pendente, "O SIGSS não retornou código de acerto."];
   }
 
-  function idRegistro(item) {
-    return historico + chave(item.codUnidade, item.produto, item.lote);
-  }
-
-  function verificarHistorico(itens) {
-    for (const item of itens) {
-      if (item.situacao !== "Pronto") continue;
-
-      const registro = localStorage.getItem(idRegistro(item));
-      if (!registro) continue;
-
-      const anterior = JSON.parse(registro);
-      item.codigo = anterior.codigo || "";
-      if (anterior.situacao === "Duplicado no SIGSS") {
-        marcar(item, "Duplicado no SIGSS", anterior.motivo ||
-          "O SIGSS recusou este lote em uma tentativa anterior porque ele já existe para o produto e a unidade.");
-      } else {
-        marcar(item, anterior.situacao === "Gravado" ? "Já gravado neste navegador" : pendente,
-          "Registro de uma tentativa anterior. Confira o acerto no SIGSS.");
-      }
-    }
-  }
-
   async function enviar(item) {
     const ini = performance.now();
-    const k = idRegistro(item);
 
     try {
-      if (localStorage.getItem(k)) {
-        marcar(item, pendente, "Já há uma tentativa registrada neste navegador.");
-        return;
-      }
-
       const req = prepararAcertoSIGSS({
         ...item.ids,
         doses: item.doses,
@@ -560,16 +530,12 @@
         produtoControlaValidade: true
       });
 
-      localStorage.setItem(k, JSON.stringify({ situacao: pendente }));
-
       const r = await req.enviar();
       const [situacao, motivo, codigo] = conferir(item, r);
       item.http = r.http;
       item.codigo = codigo || "";
       marcar(item, situacao, motivo);
 
-      if (situacao === "Recusado pelo SIGSS") localStorage.removeItem(k);
-      else localStorage.setItem(k, JSON.stringify({ situacao, codigo, motivo }));
     } catch (e) {
       marcar(item, pendente, e.message);
     } finally {
@@ -964,7 +930,6 @@
     const inicioLeitura = performance.now();
     arquivo = selecionado.name;
     const novoPlano = preparar(await ler(selecionado));
-    verificarHistorico(novoPlano.itens);
     plano = novoPlano;
     tempos["Leitura e validação"] = duracao(inicioLeitura);
 

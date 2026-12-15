@@ -883,8 +883,14 @@
     if (!resolvidos.length) return "Nenhum lote teve os códigos confirmados no SIGSS.";
 
     const doses = resolvidos.reduce((total, item) => total + item.doses, 0);
-    const resumo = "Gravar no SIGSS " + resolvidos.length + " lote(s) e " + doses +
-      " dose(s) em " + plano.unidade + "?";
+    const linhasOrigem = plano.itens.reduce((total, item) => total + item.linhas.length, 0);
+    const linhasElegiveis = resolvidos.reduce((total, item) => total + item.linhas.length, 0);
+    const resumo = [
+      "Gravar estoque no SIGSS em " + plano.unidade + "?",
+      "Planilha: " + linhasOrigem + " linha(s) preenchida(s).",
+      "Envio: " + resolvidos.length + " lote(s) e " + doses + " dose(s), de " + linhasElegiveis + " linha(s).",
+      "Fora do envio: " + (linhasOrigem - linhasElegiveis) + " linha(s)."
+    ].join("\n");
     if (!confirm(resumo)) {
       for (const item of resolvidos) marcar(item, "Cancelado", "Gravação cancelada na confirmação.");
       return "Importação cancelada antes da gravação.";
@@ -894,8 +900,21 @@
     const inicioEnvio = performance.now();
     await fila(resolvidos, enviar);
     tempos["Envio"] = duracao(inicioEnvio);
-    const gravados = resolvidos.filter(item => item.situacao === "Gravado").length;
-    return "Importação concluída: " + gravados + " de " + resolvidos.length + " lote(s) confirmados.";
+    const contar = situacao => resolvidos.filter(item => item.situacao === situacao).length;
+    const gravados = contar("Gravado");
+    const duplicados = contar("Duplicado no SIGSS");
+    const pendentes = contar(pendente);
+    const recusados = resolvidos.length - gravados - duplicados - pendentes;
+    const resultado = [
+      gravados ? gravados + " lote(s) gravado(s)." : "Nenhum novo lote gravado."
+    ];
+    if (duplicados) resultado.push(duplicados + " já existia(m) no SIGSS.");
+    if (recusados) resultado.push(recusados + " recusado(s) por outro motivo.");
+    if (pendentes) resultado.push(pendentes + " sem confirmação.");
+    if (linhasOrigem > linhasElegiveis) {
+      resultado.push((linhasOrigem - linhasElegiveis) + " linha(s) ficaram fora do envio.");
+    }
+    return resultado.join(" ");
   }
 
   q("form").onsubmit = evento => {

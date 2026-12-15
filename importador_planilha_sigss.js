@@ -694,48 +694,66 @@
   const ui = raiz.attachShadow({ mode: "open" });
   ui.innerHTML = `
     <style>
-      :host { all: initial; position: fixed; top: 5vh; left: 50%; transform: translateX(-50%);
-        width: min(1120px, calc(100vw - 28px)); z-index: 2147483600; }
-      * { box-sizing: border-box; }
+      :host { all: initial; position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+        width: min(458px, calc(100vw - 24px)); z-index: 2147483600; }
+      :host([data-auditoria]) { width: min(900px, calc(100vw - 24px)); }
+      *, *::before, *::after { box-sizing: border-box; }
       [hidden] { display: none !important; }
-      .painel { max-height: 90vh; overflow: auto; background: #fff; color: #172844;
-        border: 1px solid #c7d4e4; border-radius: 16px; box-shadow: 0 18px 70px #11244755;
-        font: 14px/1.5 system-ui, sans-serif; }
-      header, .conteudo { padding: 20px 24px; }
-      header { display: flex; justify-content: space-between; align-items: center; gap: 12px;
-        border-bottom: 1px solid #e1e8f1; }
+      .painel { max-height: min(78vh, 680px); overflow: auto; background: #fff; color: #243044;
+        border: 1px solid #d8e0ea; border-radius: 8px; box-shadow: 0 8px 26px #192a441f;
+        font: 12px/1.4 system-ui, sans-serif; }
+      header, .conteudo { padding: 10px 14px; }
+      header { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        border-bottom: 1px solid #e6ebf1; }
       h2, h3, p { margin: 0; }
-      h2 { color: #072a7e; font-size: 23px; }
-      h3 { font-size: 17px; }
-      .arquivo, .acoes { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
-      label { display: grid; gap: 5px; font-weight: 650; min-width: 0; flex: 1 1 260px; }
-      input { width: 100%; border: 1px solid #bfccdd; border-radius: 8px; padding: 7px; font: inherit; }
-      input::file-selector-button { border: 0; border-radius: 5px; padding: 5px 8px;
-        margin-right: 8px; background: #e8eef8; color: #072a7e; font: inherit; cursor: pointer; }
-      button { border: 1px solid #c0cee2; border-radius: 8px; padding: 8px 13px;
-        background: #fff; color: #072a7e; font: inherit; font-weight: 650; cursor: pointer; }
-      button:hover:not(:disabled) { background: #edf2fb; }
-      button:focus-visible, input:focus-visible { outline: 2px solid #1856ab; outline-offset: 2px; }
-      button:disabled { opacity: .48; cursor: default; }
-      .principal, .principal:hover:not(:disabled) { color: #fff; background: #072a7e; border-color: #072a7e; }
-      .fechar { padding: 3px 10px; font-size: 19px; }
-      .status { margin-top: 10px; color: #415674; }
-      .status.erro { color: #9a2d25; }
-      .previa { margin-top: 22px; }
-      .subtitulo { color: #415674; overflow-wrap: anywhere; }
-      .indicadores { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
-        gap: 8px; margin: 12px 0; }
-      .indicador { padding: 9px 12px; border: 1px solid #e0e8f3; background: #f5f8fd; border-radius: 8px; }
-      .indicador strong { display: block; font-size: 20px; color: #072a7e; }
-      .acoes { margin: 12px 0; }
-      .tabela { overflow: auto; max-height: 45vh; border: 1px solid #e0e8f3; border-radius: 8px; }
-      table { width: 100%; border-collapse: collapse; text-align: left; }
-      th, td { border-bottom: 1px solid #e0e8f3; padding: 8px 10px; vertical-align: top; }
-      th { position: sticky; top: 0; background: #f2f6fc; color: #072a7e; }
+      h2 { font-size: 15px; font-weight: 650; color: #13294f; }
+      h3 { font-size: 13px; font-weight: 650; }
+      .arquivo { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+      label { display: grid; gap: 3px; min-width: 0; color: #455469; font-weight: 600; }
+      input { display: block; min-width: 0; width: 100%; height: 32px; padding: 3px;
+        border: 1px solid #cbd5e1; border-radius: 5px; color: #243044; font: inherit; }
+      input::file-selector-button { margin-right: 6px; padding: 3px 6px; border: 0;
+        border-radius: 3px; background: #edf2f7; color: #283d5c; font: inherit; cursor: pointer; }
+      button { min-height: 30px; padding: 5px 9px; border: 1px solid #cbd5e1; border-radius: 5px;
+        background: #fff; color: #18375e; font: inherit; font-weight: 600; cursor: pointer; }
+      button:hover:not(:disabled) { background: #f1f5f9; }
+      button:focus-visible, input:focus-visible, .tabela:focus-visible { outline: 2px solid #1856ab; outline-offset: 2px; }
+      button:disabled { opacity: .52; cursor: default; }
+      .principal { min-height: 32px; background: #072a7e; border-color: #072a7e; color: #fff; }
+      .principal:hover:not(:disabled) { background: #113b95; }
+      .fechar { width: 25px; min-height: 25px; padding: 0; border-color: transparent;
+        background: transparent; color: #455469; font-size: 17px; line-height: 1; }
+      .status { margin-top: 8px; color: #455469; }
+      .status.erro { color: #8f2722; }
+      .previa { margin-top: 10px; padding-top: 9px; border-top: 1px solid #e6ebf1; }
+      .cabecalho-resultado { display: flex; justify-content: space-between; align-items: center;
+        flex-wrap: wrap; row-gap: 6px; column-gap: 12px; }
+      .subtitulo { color: #515e70; overflow-wrap: anywhere; }
+      .acoes { display: flex; flex-wrap: wrap; gap: 5px; }
+      .indicadores { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 8px 0; color: #455469; }
+      .indicador { display: inline-flex; gap: 4px; align-items: baseline; padding: 2px 5px;
+        background: #f3f6fa; border: 1px solid #e6ebf1; border-radius: 4px; }
+      .indicador strong { color: #13294f; font-variant-numeric: tabular-nums; }
+      .tabela { overflow: auto; max-height: 43vh; border: 1px solid #e1e7ef; border-radius: 5px; }
+      table { width: 100%; min-width: 720px; border-collapse: separate; border-spacing: 0; text-align: left; }
+      th, td { padding: 5px 6px; border-bottom: 1px solid #e8edf3; vertical-align: top; }
+      th { position: sticky; top: 0; z-index: 1; background: #f0f4f9; color: #263b58;
+        font-size: 11px; font-weight: 650; white-space: nowrap; }
+      td { overflow-wrap: anywhere; }
+      tr:nth-child(even) td { background: #f8fafc; }
+      tbody tr:hover td { background: #edf3fa; }
+      tbody tr:last-child td { border-bottom: 0; }
+      table :is(th, td):nth-child(1), table :is(th, td):nth-child(6) {
+        text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      td:nth-child(3), td:nth-child(5), td:nth-child(8) { white-space: nowrap; font-variant-numeric: tabular-nums; }
       td[data-tom] { font-weight: 650; }
       td[data-tom="ok"] { color: #146141; }
-      td[data-tom="aviso"] { color: #8a430d; }
-      @media (max-width: 520px) { header, .conteudo { padding: 14px; } h2 { font-size: 19px; } }
+      td[data-tom="aviso"] { color: #854208; }
+      @media (max-width: 520px) {
+        :host { top: 8px; }
+        header, .conteudo { padding: 8px 9px; }
+        .tabela { max-height: 40vh; }
+      }
     </style>
     <div class="painel">
       <header><h2 id="sigss-titulo">Importar estoque inicial</h2>
@@ -747,11 +765,12 @@
         </form>
         <p class="status" role="status" hidden></p>
         <section class="previa" hidden aria-label="Resultado e auditoria da importação">
-          <h3 class="unidade"></h3>
-          <p class="subtitulo"></p>
+          <div class="cabecalho-resultado">
+            <div><h3 class="unidade"></h3><p class="subtitulo"></p></div>
+            <div class="acoes"></div>
+          </div>
           <div class="indicadores"></div>
-          <div class="acoes"></div>
-          <div class="tabela"></div>
+          <div class="tabela" tabindex="0" role="region" aria-label="Tabela de auditoria"></div>
         </section>
       </div>
     </div>`;
@@ -808,6 +827,7 @@
     preencher.disabled = ocupado || !input.files.length;
     const tem = Boolean(plano);
     previa.hidden = !tem || ocupado;
+    raiz.toggleAttribute("data-auditoria", tem && !ocupado);
     status.hidden = !(erro || andamento);
     status.classList.toggle("erro", Boolean(erro));
     status.textContent = erro || andamento;
@@ -819,7 +839,13 @@
     q(".subtitulo").textContent = arquivo;
     indicadores.replaceChildren();
 
-    for (const [nome, valor] of dadosResumo().slice(2)) {
+    const metricas = dadosResumo();
+    const indicadoresTela = [
+      ...metricas.slice(2, 4),
+      ["Tempo total", (metricas[4][1] / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " s"],
+      ...metricas.slice(5, 5 + Object.keys(Object.groupBy(plano.itens, o => o.situacao)).length)
+    ];
+    for (const [nome, valor] of indicadoresTela) {
       const card = document.createElement("div");
       card.className = "indicador";
       const numero = document.createElement("strong");
@@ -831,13 +857,14 @@
     area.replaceChildren();
     const tabela = document.createElement("table");
     const visiveis = [0, 3, 4, 5, 6, 7, 8, 9, 12].map(i => colunas[i]);
+    tabela.setAttribute("aria-label", "Resultados por lote");
     const linha = (destino, valores, tag) => {
       const tr = destino.insertRow();
       for (const [i, v] of valores.entries()) {
         const c = document.createElement(tag);
         c.textContent = v ?? "";
         if (tag === "td" && i === 6) {
-          c.dataset.tom = ["Pronto", "Resolvido", "Gravado", "Simulado"].includes(v) ? "ok" : "aviso";
+          c.dataset.tom = v === "Gravado" ? "ok" : "aviso";
         }
         if (tag === "th") c.scope = "col";
         tr.append(c);

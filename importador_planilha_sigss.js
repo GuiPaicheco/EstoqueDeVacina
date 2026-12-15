@@ -807,11 +807,11 @@
     input.disabled = fechar.disabled = ocupado;
     preencher.disabled = ocupado || !input.files.length;
     const tem = Boolean(plano);
-    previa.hidden = !tem;
+    previa.hidden = !tem || ocupado;
     status.hidden = !(erro || andamento);
     status.classList.toggle("erro", Boolean(erro));
     status.textContent = erro || andamento;
-    if (!tem) return;
+    if (!tem || ocupado) return;
 
     xlsx.disabled = txt.disabled = ocupado;
 
@@ -893,19 +893,8 @@
     const resolvidos = candidatos.filter(item => item.situacao === "Resolvido");
     if (!resolvidos.length) return "Nenhum lote teve os códigos confirmados no SIGSS.";
 
-    const doses = resolvidos.reduce((total, item) => total + item.doses, 0);
     const linhasOrigem = plano.itens.reduce((total, item) => total + item.linhas.length, 0);
     const linhasElegiveis = resolvidos.reduce((total, item) => total + item.linhas.length, 0);
-    const resumo = [
-      "Gravar estoque no SIGSS em " + plano.unidade + "?",
-      "Planilha: " + linhasOrigem + " linha(s) preenchida(s).",
-      "Envio: " + resolvidos.length + " lote(s) e " + doses + " dose(s), de " + linhasElegiveis + " linha(s).",
-      "Fora do envio: " + (linhasOrigem - linhasElegiveis) + " linha(s)."
-    ].join("\n");
-    if (!confirm(resumo)) {
-      for (const item of resolvidos) marcar(item, "Cancelado", "Gravação cancelada na confirmação.");
-      return "Importação cancelada antes da gravação.";
-    }
 
     render("", "Gravando lotes no SIGSS…");
     const inicioEnvio = performance.now();

@@ -712,6 +712,7 @@
       label { display: grid; gap: 3px; min-width: 0; color: #455469; font-weight: 600; }
       input { display: block; min-width: 0; width: 100%; height: 32px; padding: 3px;
         border: 1px solid #cbd5e1; border-radius: 5px; color: #243044; font: inherit; }
+      .campo-planilha.arrastando input { border-color: #1856ab; background: #eef5ff; }
       input::file-selector-button { margin-right: 6px; padding: 3px 6px; border: 0;
         border-radius: 3px; background: #edf2f7; color: #283d5c; font: inherit; cursor: pointer; }
       button { min-height: 30px; padding: 5px 9px; border: 1px solid #cbd5e1; border-radius: 5px;
@@ -760,7 +761,7 @@
         <button class="fechar" type="button" aria-label="Fechar importador">×</button></header>
       <div class="conteudo">
         <form class="arquivo">
-          <label>Planilha de levantamento <input type="file" accept=".xlsx"></label>
+          <label class="campo-planilha">Planilha de levantamento · arraste ou selecione <input type="file" accept=".xlsx"></label>
           <button type="submit" class="principal preencher" disabled>Preencher</button>
         </form>
         <p class="status" role="status" hidden></p>
@@ -887,9 +888,43 @@
   }
 
   fechar.onclick = () => raiz.remove();
-  input.onchange = () => {
+  const campoPlanilha = q(".campo-planilha");
+
+  function selecionarPlanilha(arquivos) {
     plano = null;
+    if (arquivos.length !== 1 || !/\.xlsx$/i.test(arquivos[0].name)) {
+      input.value = "";
+      render("Selecione um único arquivo .xlsx.");
+      return;
+    }
+
     render();
+  }
+
+  input.onchange = () => selecionarPlanilha(input.files);
+
+  campoPlanilha.ondragover = evento => {
+    if (!Array.from(evento.dataTransfer.types).includes("Files")) return;
+    evento.preventDefault();
+    evento.dataTransfer.dropEffect = ocupado ? "none" : "copy";
+    campoPlanilha.classList.toggle("arrastando", !ocupado);
+  };
+  campoPlanilha.ondragleave = evento => {
+    if (!campoPlanilha.contains(evento.relatedTarget)) campoPlanilha.classList.remove("arrastando");
+  };
+  campoPlanilha.ondrop = evento => {
+    evento.preventDefault();
+    evento.stopPropagation();
+    campoPlanilha.classList.remove("arrastando");
+    if (ocupado) return;
+
+    const arquivos = evento.dataTransfer.files;
+    if (arquivos.length === 1 && /\.xlsx$/i.test(arquivos[0].name)) {
+      const transferencia = new DataTransfer();
+      transferencia.items.add(arquivos[0]);
+      input.files = transferencia.files;
+    }
+    selecionarPlanilha(arquivos);
   };
   async function preencherPlanilha(selecionado) {
     if (!emSigss) throw Error("Abra Acerto de Estoque no SIGSS de Betim.");

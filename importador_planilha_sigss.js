@@ -419,16 +419,22 @@
     }
   }
 
+  let rascunhoDoImportador;
   async function resolver(itens) {
-    if (modalSigss() || ativo(el(obs))) {
-      throw Error("Volte à tela Consulta do Acerto de Estoque antes de validar os códigos.");
+    if (modalSigss()) throw Error("Feche a mensagem aberta do SIGSS antes de preencher.");
+    if (ativo(el(obs))) {
+      const campos = [obs, "esac.esacCod", "esac.loteProduto.lopdLote", "esac.esacQtd",
+        "esac.loteProduto.lopdDtValidade", "esac.loteProduto.lopdPK"];
+      if (el(obs) !== rascunhoDoImportador || campos.some(id => texto(el(id)?.value))) {
+        throw Error("Volte à tela Consulta do Acerto de Estoque antes de preencher.");
+      }
+    } else {
+      const novo = [...document.querySelectorAll('button[id="btnNovo"]')].find(ativo);
+      if (!novo) throw Error("O botão Novo está indisponível.");
+      novo.click();
+      rascunhoDoImportador = await esperar(() => ativo(el(obs)) &&
+        el("esac.esacCod")?.value === "" && el(obs), "Não abriu um acerto novo.");
     }
-
-    const novo = [...document.querySelectorAll('button[id="btnNovo"]')].find(ativo);
-    if (!novo) throw Error("O botão Novo está indisponível.");
-
-    novo.click();
-    await esperar(() => ativo(el(obs)) && el("esac.esacCod")?.value === "", "Não abriu um acerto novo.");
     escolher(el(tipo), "5");
 
     const { codUnidade, unidade } = itens[0];
@@ -723,7 +729,7 @@
           <button type="submit" class="principal preencher" disabled>Preencher</button>
         </form>
         <p class="status" role="status" hidden></p>
-        <section class="previa" hidden aria-label="Prévia e auditoria">
+        <section class="previa" hidden aria-label="Resultado e auditoria da importação">
           <h3 class="unidade"></h3>
           <p class="subtitulo"></p>
           <div class="indicadores"></div>
@@ -750,45 +756,12 @@
     return b;
   }
 
-  const validar = botao("Validar no SIGSS", () => executarUI("Validando códigos no SIGSS…", async () => {
-    const itens = plano.itens.filter(o => o.situacao === "Pronto");
-    if (!itens.length) return;
-    const t = performance.now();
-    try { await resolver(itens); }
-    finally { tempos["Busca no SIGSS"] = duracao(t); }
-  }));
-
-  const importar = botao("Importar no SIGSS", () => executarUI("Importando acertos no SIGSS…", async () => {
-    if (plano.simulado || !emSigss) return;
-    const itens = plano.itens.filter(o => o.situacao === "Resolvido");
-    if (!itens.length || !confirm("Gravar " + itens.length + " lotes em " + plano.unidade + " no SIGSS?")) return;
-    const t = performance.now();
-    await fila(itens, enviar);
-    tempos["Envio"] = duracao(t);
-  }), true);
-
-  const simular = botao("Simular envio", () => executarUI("Simulando envio…", async () => {
-    if (!plano.simulado) return;
-    const t = performance.now();
-    await fila(plano.itens.filter(o => o.situacao === "Pronto"), async item => {
-      const n = performance.now();
-      const [sit, motivo, codigo] = conferir(item, {
-        http: 200, retorno: { esacCod: String(900000 + item.linhas[0]) + "-1",
-          esacQtd: item.doses, loteProduto: { lopdLote: item.lote, lopdDtValidade: item.validade } }
-      });
-      marcar(item, sit === "Gravado" ? "Simulado" : sit, motivo);
-      item.codigo = codigo ? "SIMULADO-" + codigo : "";
-      item.ms = duracao(n);
-    });
-    tempos["Simulação"] = duracao(t);
-  }), true);
-
   function dadosResumo() {
     const grupos = Object.groupBy(plano.itens, o => o.situacao);
     const total = plano.itens.reduce((n, item) => n + item.linhas.length, 0);
     const totalMs = Object.values(tempos).reduce((a, b) => a + b, 0);
     return [
-      ["Arquivo", arquivo], ["Unidade", plano.unidade], ["Modo", plano.simulado ? "Simulação" : "Importação"],
+      ["Arquivo", arquivo], ["Unidade", plano.unidade],
       ["Linhas de origem", total], ["Resultados após consolidação", plano.itens.length],
       ["Tempo ativo total (ms)", totalMs],
       ...Object.entries(grupos).map(([s, linhas]) => [s, linhas.length]),
@@ -823,21 +796,13 @@
     status.textContent = erro || andamento;
     if (!tem) return;
 
-    const existe = s => plano.itens.some(o => o.situacao === s);
-    validar.hidden = plano.simulado || existe("Resolvido");
-    validar.disabled = ocupado || !emSigss || !existe("Pronto");
-    importar.hidden = plano.simulado || !existe("Resolvido");
-    importar.disabled = ocupado || !emSigss;
-    simular.hidden = !plano.simulado || !existe("Pronto");
-    simular.disabled = ocupado;
     xlsx.disabled = txt.disabled = ocupado;
 
     q(".unidade").textContent = plano.unidade;
-    q(".subtitulo").textContent = arquivo + (plano.simulado ? " · Simulação" : "") +
-      (!emSigss && !plano.simulado ? " · Abra Acerto de Estoque para validar e importar." : "");
+    q(".subtitulo").textContent = arquivo;
     indicadores.replaceChildren();
 
-    for (const [nome, valor] of dadosResumo().slice(3)) {
+    for (const [nome, valor] of dadosResumo().slice(2)) {
       const card = document.createElement("div");
       card.className = "indicador";
       const numero = document.createElement("strong");
@@ -871,10 +836,10 @@
     if (ocupado) return;
     ocupado = true;
     render("", andamento);
-    let erro;
-    try { await fn(); }
+    let erro, mensagem;
+    try { mensagem = await fn(); }
     catch (e) { erro = e.message; }
-    finally { ocupado = false; render(erro); }
+    finally { ocupado = false; render(erro, mensagem); }
   }
 
   fechar.onclick = () => raiz.remove();
@@ -882,20 +847,51 @@
     plano = null;
     render();
   };
+  async function preencherPlanilha(selecionado) {
+    if (!emSigss) throw Error("Abra Acerto de Estoque no SIGSS de Betim.");
+    plano = null;
+    for (const k of Object.keys(tempos)) delete tempos[k];
+
+    const inicioLeitura = performance.now();
+    arquivo = selecionado.name;
+    const novoPlano = preparar(await ler(selecionado));
+    if (novoPlano.simulado) throw Error("Selecione uma planilha de levantamento real. Este arquivo está marcado como teste.");
+    verificarHistorico(novoPlano.itens);
+    plano = novoPlano;
+    tempos["Leitura e validação"] = duracao(inicioLeitura);
+
+    const candidatos = plano.itens.filter(item => item.situacao === "Pronto");
+    if (!candidatos.length) return "Nenhum lote elegível para importação.";
+
+    render("", "Conferindo unidade, produtos e fabricantes no SIGSS…");
+    const inicioBusca = performance.now();
+    try { await resolver(candidatos); }
+    finally { tempos["Busca no SIGSS"] = duracao(inicioBusca); }
+
+    const resolvidos = candidatos.filter(item => item.situacao === "Resolvido");
+    if (!resolvidos.length) return "Nenhum lote teve os códigos confirmados no SIGSS.";
+
+    const doses = resolvidos.reduce((total, item) => total + item.doses, 0);
+    const resumo = "Gravar no SIGSS " + resolvidos.length + " lote(s) e " + doses +
+      " dose(s) em " + plano.unidade + "?";
+    if (!confirm(resumo)) {
+      for (const item of resolvidos) marcar(item, "Cancelado", "Gravação cancelada na confirmação.");
+      return "Importação cancelada antes da gravação.";
+    }
+
+    render("", "Gravando lotes no SIGSS…");
+    const inicioEnvio = performance.now();
+    await fila(resolvidos, enviar);
+    tempos["Envio"] = duracao(inicioEnvio);
+    const gravados = resolvidos.filter(item => item.situacao === "Gravado").length;
+    return "Importação concluída: " + gravados + " de " + resolvidos.length + " lote(s) confirmados.";
+  }
+
   q("form").onsubmit = evento => {
     evento.preventDefault();
     const selecionado = input.files[0];
     if (!selecionado) return;
-    return executarUI("Lendo a planilha…", async () => {
-      const ini = performance.now();
-      plano = null;
-      for (const k of Object.keys(tempos)) delete tempos[k];
-      arquivo = selecionado.name;
-      const novoPlano = preparar(await ler(selecionado));
-      if (emSigss && !novoPlano.simulado) verificarHistorico(novoPlano.itens);
-      plano = novoPlano;
-      tempos["Leitura e validação"] = duracao(ini);
-    });
+    return executarUI("Lendo a planilha…", () => preencherPlanilha(selecionado));
   };
   render();
 })().catch(erro => console.error("Importador SIGSS:", erro.message));

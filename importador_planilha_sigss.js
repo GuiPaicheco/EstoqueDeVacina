@@ -39,7 +39,7 @@
     const produto = chaveComposta(item.produto, "produto");
     const fabricante = chaveComposta(item.fabricante, "fabricante");
     const justificativa = texto(item.justificativa) ||
-      "Estoque inicial da unidade, conforme levantamento dos imunobiológicos disponíveis.";
+      "Lançamento automatizado feito a partir de um estoque inicial realizado na unidade, conforme levantamento dos imunobiológicos disponíveis.";
 
     if (justificativa.length > 1000) throw new Error("A justificativa excede 1000 caracteres.");
 
